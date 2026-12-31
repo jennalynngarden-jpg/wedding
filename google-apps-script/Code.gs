@@ -25,8 +25,14 @@
      H: rehearsalDinner     (TRUE or FALSE — invited to rehearsal dinner)
 
    SEARCH BEHAVIOR:
-     All guests with relationship "adult" appear in search results.
-     Children are excluded — parents RSVP for them via the party selection step.
+     Guests with relationship "adult" can be found by typing at least part of
+     their first and last name (small typos are OK). Children are excluded:
+     parents RSVP for them via the party selection step.
+
+   PRIVACY:
+     Anyone can open this script's web address, so nothing here may return the
+     whole guest list. See "Keeping the guest list private" below before
+     adding anything that returns names.
    ============================================ */
 
 var SPREADSHEET_ID = '1UWNgZ3LOkx_Ap1auSwHL5WbsllE7Rpj6i70Qo7oUhrc';
@@ -102,8 +108,9 @@ var SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + SPREADSHEET_ID + '/e
 function doGet(e) {
   var action = e.parameter.action;
 
-  if (action === 'getGuestList') {
-    return getGuestList();
+  if (action === 'warmUp') {
+    guestIndex();
+    return jsonResponse({ success: true });
   }
   if (action === 'searchGuests') {
     return searchGuests(e.parameter.query);
@@ -115,7 +122,7 @@ function doGet(e) {
     return getRsvpByCode(e.parameter.code);
   }
   if (action === 'rsvpLinkHint') {
-    return rsvpLinkHint(e.parameter.guestId);
+    return rsvpLinkHint(openId(e.parameter.guestId));
   }
   if (action === 'getPins') {
     return getPins();
@@ -127,7 +134,7 @@ function doGet(e) {
     return removePin(e.parameter);
   }
   if (action === 'getAttendees') {
-    return getAttendees(e.parameter.excludeParty);
+    return getAttendees(e.parameter.code);
   }
   if (action === 'getPhotos') {
     return getPhotos();
@@ -140,7 +147,7 @@ function doGet(e) {
 }
 
 function doPost(e) {
-  var data = JSON.parse(e.postData.contents);
+  var data = openIds(JSON.parse(e.postData.contents));
   var action = data.action;
 
   if (action === 'submitRsvp') {
@@ -180,107 +187,271 @@ function doPost(e) {
   return jsonResponse({ error: 'Unknown action' });
 }
 
-/* ---------- GET: Whole Guest List ---------- */
-// The RSVP page loads this once when it opens, then searches and finds
-// parties right in the browser. (One request per visit instead of one per
-// search, since requests to Google occasionally stall.)
+/* ---------- Keeping the guest list private ---------- */
+// This script's web address is public, so these rules keep anyone from using
+// it to collect our guest list:
+//   1. The RSVP page never gets the whole list. It sends what a guest typed,
+//      and gets back only the people who match (see searchGuests).
+//   2. Guest and party IDs are numbered in order (G001, G002...), so they'd be
+//      easy to guess. The page only ever sees them with a signature on the
+//      end that only this script can make, and IDs without one are refused.
+//   3. "Who's coming" needs the private code of an RSVP that's a yes.
+//   4. If there are far more searches than usual, partial names and typos stop
+//      working for a few hours (full names still do), and we get an email.
 
-function getGuestList() {
-  var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
-  var sheet = ss.getSheetByName(GUEST_SHEET);
-  var data = sheet.getDataRange().getValues();
+// The secret used to sign IDs. It's made the first time it's needed and kept
+// in Project Settings > Script properties, not in this (public) file.
+var idSecret = null;
+function getIdSecret() {
+  if (idSecret) return idSecret;
+  var props = PropertiesService.getScriptProperties();
+  idSecret = props.getProperty('ID_SECRET');
+  if (idSecret) return idSecret;
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);  // so two visits at once don't each make one
+  try {
+    idSecret = props.getProperty('ID_SECRET');
+    if (!idSecret) {
+      idSecret = Utilities.getUuid() + Utilities.getUuid();
+      props.setProperty('ID_SECRET', idSecret);
+    }
+  } finally {
+    lock.releaseLock();
+  }
+  return idSecret;
+}
+
+// "G001" becomes "G001~" plus a 22-character signature
+function signId(id) {
+  var bytes = Utilities.computeHmacSha256Signature(String(id), getIdSecret());
+  return id + '~' + Utilities.base64EncodeWebSafe(bytes).slice(0, 22);
+}
+
+// Turns a signed ID back into a plain one. Stops with an error if the
+// signature is missing or wrong. (It has to be an error, not a normal answer:
+// the page counts any normal answer to an RSVP as "saved".)
+function openId(signed) {
+  var id = String(signed || '').split('~')[0];
+  if (!id || signId(id) !== signed) throw new Error('Bad ID');
+  return id;
+}
+
+// Turns every signed ID in something the page sent back into a plain one
+function openIds(data) {
+  ['partyId', 'submittedBy', 'guestId'].forEach(function (key) {
+    if (data[key] !== undefined) data[key] = openId(data[key]);
+  });
+  if (data.guestIds) data.guestIds = data.guestIds.map(openId);
+  (data.guests || []).forEach(function (g) { g.guestId = openId(g.guestId); });
+  return data;
+}
+
+// The guest list, kept in this script's private short-term memory so a search
+// doesn't have to open the spreadsheet (which takes about half a second). The
+// 10-minute timer refreshes it, so changes typed into the GuestList tab can
+// take up to 10 minutes to show up in search. New RSVPs show up right away.
+var GUEST_INDEX_KEY = 'guestIndex';
+var GUEST_INDEX_SECONDS = 20 * 60;
+
+function guestIndex(refresh) {
+  var cache = CacheService.getScriptCache();
+  var saved = refresh ? null : cache.get(GUEST_INDEX_KEY);
+  if (saved) return JSON.parse(saved);
+
+  var data = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(GUEST_SHEET).getDataRange().getValues();
   var guests = [];
-
   for (var i = 1; i < data.length; i++) {
     var row = data[i];
     if (!row[0]) continue;  // skip blank rows
     guests.push({
-      guestId: row[0],                                              // Column A
-      partyId: row[1],                                              // Column B
-      displayName: row[2],                                          // Column C
-      relationship: String(row[3]).toLowerCase(),                   // Column D
-      hasResponded: row[4] === true || String(row[4]).toUpperCase() === 'TRUE',  // Column E
-      partnershipStatus: row[6] || '',                              // Column G
-      rehearsalDinner: row[7] === true || String(row[7]).toUpperCase() === 'TRUE' // Column H
+      guestId: signId(row[0]),                       // Column A
+      partyId: signId(row[1]),                       // Column B
+      displayName: String(row[2]),                   // Column C
+      relationship: String(row[3]).toLowerCase(),    // Column D
+      hasResponded: row[4] === true || String(row[4]).toUpperCase() === 'TRUE',    // Column E
+      partnershipStatus: row[6] || '',               // Column G
+      rehearsalDinner: row[7] === true || String(row[7]).toUpperCase() === 'TRUE'  // Column H
     });
   }
+  try {
+    cache.put(GUEST_INDEX_KEY, JSON.stringify(guests), GUEST_INDEX_SECONDS);
+  } catch (err) {
+    console.error('Guest list not kept in memory: ' + err);  // searches still work, just slower
+  }
+  return guests;
+}
 
-  return jsonResponse({ guests: guests });
+// Call after changing the GuestList tab, so the next search reads it fresh
+function forgetGuestIndex() {
+  SpreadsheetApp.flush();
+  CacheService.getScriptCache().remove(GUEST_INDEX_KEY);
+}
+
+// Counts searches in 6-hour blocks. Past the limit, returns true, which means
+// "full names only" until the next block. Several guests searching at the same
+// moment can be counted as one, so the limit is approximate.
+var SEARCH_LIMIT = 600;
+
+function tooManySearches() {
+  var cache = CacheService.getScriptCache();
+  var block = Math.floor(new Date().getTime() / (6 * 3600 * 1000));
+  var count = Number(cache.get('searches_' + block) || 0) + 1;
+  cache.put('searches_' + block, String(count), 6 * 3600);
+  if (count <= SEARCH_LIMIT) return false;
+  if (!cache.get('searchAlert_' + block)) {
+    cache.put('searchAlert_' + block, 'sent', 6 * 3600);
+    try {
+      notifyCouple(buildCoupleEmail({
+        subject: 'Lots of guest searches on the wedding website',
+        heading: 'Lots of guest searches',
+        intro: 'There have been more than ' + SEARCH_LIMIT + ' guest searches on the RSVP page in the last few hours. ' +
+          'That could be a busy day, or someone trying to collect names from our guest list. ' +
+          'For the next few hours, guests need to type their full first and last name to find their invitation.'
+      }));
+    } catch (err) {
+      console.error('Search alert failed: ' + err);
+    }
+  }
+  return true;
+}
+
+/* ---------- Matching names ---------- */
+
+// "Zoë O’Brien-Hale Jr." becomes ["zoe", "obrien", "hale"]: lowercase, with
+// accents, apostrophes, and endings like "Jr." taken off, so small
+// differences in how someone types their name don't matter
+function nameWords(name) {
+  var words = String(name || '').toLowerCase().normalize('NFD')
+    .replace(/[\u0300-\u036f'’‘`.]/g, '')
+    .split(/[\s,\-–—&()"“”\/]+/).filter(Boolean);
+  while (words.length > 2 && /^(jr|sr|ii|iii|iv)$/.test(words[words.length - 1])) words.pop();
+  return words;
+}
+
+// Every way to split a name into a first and last part. "Mary Ann Smith"
+// could be Mary + Ann Smith or Mary Ann + Smith. Both are tried, and so is
+// each first or middle name on its own.
+function nameSplits(words) {
+  var splits = [];
+  for (var k = 1; k < words.length; k++) {
+    var last = words.slice(k).join('');
+    splits.push({ first: words.slice(0, k).join(''), last: last });
+    if (k > 1) {
+      for (var i = 0; i < k; i++) splits.push({ first: words[i], last: last });
+    }
+  }
+  return splits;
+}
+
+// How many typos apart two words are: a letter missing, added, changed, or
+// swapped with its neighbor each count as one
+function typoCount(a, b) {
+  var d = [];
+  for (var i = 0; i <= a.length; i++) {
+    d[i] = [i];
+    for (var j = 1; j <= b.length; j++) {
+      if (i === 0) { d[i][j] = j; continue; }
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+      }
+    }
+  }
+  return d[a.length][b.length];
+}
+
+// How well one typed word matches one real word:
+// 3 = the same, 2 = the start of it, 1 = a typo or two away, 0 = no match
+function wordMatch(typed, real, isFirstName) {
+  if (typed === real) return 3;
+  if (typed.length >= 2 && real.indexOf(typed) === 0) return 2;
+  // "Jennifer" typed for a guest we have as "Jenn"
+  if (isFirstName && real.length >= 3 && typed.indexOf(real) === 0) return 2;
+  if (typed.length >= 4 && real.length >= 4 && Math.abs(typed.length - real.length) <= 2 &&
+      typoCount(typed, real) <= (real.length >= 8 ? 2 : 1)) return 1;
+  return 0;
+}
+
+// How well what someone typed matches a guest's name (same 0 to 3 scale).
+// It takes a bit of both the first and last name (at least 2 letters of each
+// and 6 in all, unless it's the whole name), so nobody can list our guests by
+// searching for a few letters at a time.
+function nameMatch(typedName, realName) {
+  var typed = nameWords(typedName), real = nameWords(realName);
+  if (!typed.length || !real.length) return 0;
+  if (typed.join('') === real.join('')) return 3;
+  var best = 0;
+  nameSplits(typed).forEach(function (t) {
+    nameSplits(real).forEach(function (r) {
+      var score = Math.min(wordMatch(t.first, r.first, true), wordMatch(t.last, r.last, false));
+      if (score < 3 && t.first.length + t.last.length < 6) score = 0;
+      best = Math.max(best, score);
+    });
+  });
+  return best;
 }
 
 /* ---------- GET: Search Guests ---------- */
+// Finds adults by at least part of their first and last name. Guests who
+// already RSVPed are included and flagged, so the page can offer to email
+// them a link to their RSVP. For everyone else, their party comes along too,
+// so the next screen opens without another trip to Google.
 
 function searchGuests(query) {
-  var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
-  var sheet = ss.getSheetByName(GUEST_SHEET);
-  var data = sheet.getDataRange().getValues();
-  var results = [];
+  var words = nameWords(String(query || '').slice(0, 100));
+  if (!words.length || words.join('').length < 3) return jsonResponse({ guests: [] });
+  // One word can only match a guest whose whole name is one word, so it can't
+  // be used to collect names, and isn't counted
+  var fullNamesOnly = words.length > 1 && tooManySearches();
 
-  var queryLower = (query || '').toLowerCase().trim();
-  if (queryLower.length < 2) {
-    return jsonResponse({ guests: [] });
-  }
+  var guests = guestIndex();
+  var strong = [], typos = [];
+  guests.forEach(function (g) {
+    if (g.relationship === 'child' || g.relationship === 'plusone') return;
+    if (/^guest$|\+1$/i.test(g.displayName.trim())) return;  // a +1 without a name yet
+    var score = nameMatch(words.join(' '), g.displayName);
+    if (score === 3 || (score === 2 && !fullNamesOnly)) strong.push(g);
+    else if (score === 1 && !fullNamesOnly) typos.push(g);
+  });
 
-  for (var i = 1; i < data.length; i++) {
-    var row = data[i];
-    var displayName = String(row[2]).toLowerCase();  // Column C
-    var relationship = String(row[3]).toLowerCase();  // Column D
-    var hasResponded = row[4];                        // Column E
-
-    // Show all adults in search, exclude children and plus-ones. Guests who
-    // already RSVPed are included and flagged, so the page can offer to email
-    // them a link to their RSVP.
-    if (relationship !== 'child' && relationship !== 'plusone' && displayName.indexOf(queryLower) !== -1) {
-      results.push({
-        guestId: row[0],
-        partyId: row[1],
-        displayName: row[2],
-        hasResponded: hasResponded === true || String(hasResponded).toUpperCase() === 'TRUE'
-      });
-    }
-  }
-
-  return jsonResponse({ guests: results });
+  // Only guess at typos if nothing matches as typed
+  var found = strong.length ? strong : typos;
+  return jsonResponse({
+    guests: found.map(function (g) {
+      var result = {
+        guestId: g.guestId,
+        partyId: g.partyId,
+        displayName: g.displayName,
+        hasResponded: g.hasResponded
+      };
+      if (!g.hasResponded) result.party = partyOf(guests, g);
+      return result;
+    })
+  });
 }
 
 /* ---------- GET: Get Party Members ---------- */
 
+function partyOf(guests, guest) {
+  return {
+    partyId: guest.partyId,
+    partnershipStatus: guest.partnershipStatus,
+    members: guests.filter(function (g) { return g.partyId === guest.partyId; }).map(function (g) {
+      return {
+        guestId: g.guestId,
+        displayName: g.displayName,
+        relationship: g.relationship,
+        hasResponded: g.hasResponded,  // lets the "Who's RSVPing today?" step show who's already done
+        rehearsalDinner: g.rehearsalDinner
+      };
+    })
+  };
+}
+
 function getParty(guestId) {
-  var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
-  var sheet = ss.getSheetByName(GUEST_SHEET);
-  var data = sheet.getDataRange().getValues();
-
-  // Find the partyId and partnership status for this guest
-  var partyId = null;
-  var partnershipStatus = '';
-  for (var i = 1; i < data.length; i++) {
-    if (data[i][0] === guestId) {
-      partyId = data[i][1];
-      partnershipStatus = data[i][6] || '';  // Column G
-      break;
-    }
-  }
-
-  if (!partyId) {
-    return jsonResponse({ error: 'Guest not found' });
-  }
-
-  // Collect all party members
-  var members = [];
-  for (var i = 1; i < data.length; i++) {
-    if (data[i][1] === partyId) {
-      members.push({
-        guestId: data[i][0],
-        displayName: data[i][2],   // Column C
-        relationship: data[i][3],  // Column D
-        // Column E: lets the "Who's RSVPing today?" step show who's already done
-        hasResponded: data[i][4] === true || String(data[i][4]).toUpperCase() === 'TRUE',
-        rehearsalDinner: data[i][7] === true || String(data[i][7]).toUpperCase() === 'TRUE'  // Column H
-      });
-    }
-  }
-
-  return jsonResponse({ partyId: partyId, members: members, partnershipStatus: partnershipStatus });
+  var guests = guestIndex();
+  var guest = guests.filter(function (g) { return g.guestId === guestId; })[0];
+  return jsonResponse(guest ? partyOf(guests, guest) : { error: 'Guest not found' });
 }
 
 /* ---------- POST: Submit RSVP ---------- */
@@ -304,7 +475,7 @@ function submitRsvp(data) {
       if (existing[c][0] === code) return jsonResponse({ success: true, code: code });
     }
     anyoneComing = saveNewRsvp(data, code, responseSheet, guestSheet);
-    SpreadsheetApp.flush();
+    forgetGuestIndex();
   } finally {
     lock.releaseLock();
   }
@@ -868,6 +1039,11 @@ function sendConfirmation(data) {
 // email that's been waiting longer than PENDING_EMAIL_MINUTES, for guests
 // who left the page without finishing or skipping the optional questions.
 function sendPendingEmails() {
+  try {
+    guestIndex(true);  // keep the guest list ready, so searches on the RSVP page are quick
+  } catch (err) {
+    console.error('Guest list refresh failed: ' + err);
+  }
   if (!sendOutbox()) return;  // Gmail is still at its limit, so try again next time
   sendCountdownEmails();      // the scheduled emails before the wedding (only on their dates)
   var rows = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(RESPONSE_SHEET).getDataRange().getValues();
@@ -1658,7 +1834,7 @@ function getRsvpByCode(code) {
     if (row[0] === submittedBy) partnershipStatus = row[6] || '';
     var a = answers[row[0]];
     members.push({
-      guestId: row[0],
+      guestId: signId(row[0]),
       displayName: a ? a.guestName : row[2],
       relationship: String(row[3]).toLowerCase(),
       hasResponded: row[4] === true || String(row[4]).toUpperCase() === 'TRUE',
@@ -1677,8 +1853,8 @@ function getRsvpByCode(code) {
   var now = new Date();
 
   return jsonResponse({
-    partyId: partyId,
-    submittedBy: submittedBy,
+    partyId: signId(partyId),
+    submittedBy: signId(submittedBy),
     partnershipStatus: partnershipStatus,
     members: members,
     songRequest: songRequest,
@@ -1856,7 +2032,10 @@ function updatePlusOneName(guestSheet, guestId, name) {
   var data = guestSheet.getDataRange().getValues();
   for (var j = 1; j < data.length; j++) {
     if (data[j][0] === guestId) {
-      if (String(data[j][3]).toLowerCase() === 'plusone') guestSheet.getRange(j + 1, 3).setValue(name);
+      if (String(data[j][3]).toLowerCase() === 'plusone') {
+        guestSheet.getRange(j + 1, 3).setValue(name);
+        forgetGuestIndex();
+      }
       return;
     }
   }
@@ -2112,13 +2291,23 @@ function removePin(params) {
 }
 
 /* ---------- GET: Get Confirmed Attendees ---------- */
+// Only for guests who are coming: needs the private code of a saved RSVP with
+// at least one yes on it. Without that, the lists come back empty. The guest's
+// own party is left out.
 
-function getAttendees(excludeParty) {
+function getAttendees(code) {
   var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
   var responseSheet = ss.getSheetByName(RESPONSE_SHEET);
   var guestSheet = ss.getSheetByName(GUEST_SHEET);
   var responseData = responseSheet.getDataRange().getValues();
   var guestData = guestSheet.getDataRange().getValues();
+
+  var excludeParty = null;
+  for (var r = 1; r < responseData.length && code; r++) {
+    var answer = responseData[r][4];  // Column E: attending
+    if (responseData[r][CODE_COLUMN - 1] === code && answer && answer !== 'no') excludeParty = responseData[r][1];
+  }
+  if (!excludeParty) return jsonResponse({ bride: [], groom: [] });
 
   // Collect guestIds that are attending from Responses sheet.
   // New answers are added as new rows at the bottom, so going top to bottom,
@@ -2142,7 +2331,7 @@ function getAttendees(excludeParty) {
     var side = String(guestData[j][5] || '').toLowerCase(); // Column F: side
 
     if (!attendingIds[gId]) continue;
-    if (excludeParty && partyId === excludeParty) continue;
+    if (partyId === excludeParty) continue;
 
     if (!partyMap[partyId]) {
       partyMap[partyId] = { side: side || 'bride', members: [] };
@@ -2172,7 +2361,7 @@ function getAttendees(excludeParty) {
     }
     // Use the first adult's last name for sorting parties against each other
     var partyLastName = party.members[0] ? party.members[0].lastName : '';
-    var entry = { partyId: partyIds[k], names: names, sortName: partyLastName };
+    var entry = { names: names, sortName: partyLastName };
     if (party.side === 'groom') {
       groom.push(entry);
     } else {
@@ -2208,8 +2397,7 @@ function getPhotos() {
       }
 
       photos.push({
-        id: file.getId(),
-        name: file.getName(),
+        id: file.getId(),  // not the file's name: it has the guest's name in it
         // "thumbnail" format loads reliably in <img>; "uc?export=view" often does not.
         url: 'https://drive.google.com/thumbnail?id=' + file.getId() + '&sz=w1600',
         dateCreated: file.getDateCreated().toISOString()
