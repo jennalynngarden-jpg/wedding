@@ -3093,6 +3093,42 @@ body.map-fullscreen-open {
     "desc";
 }
 
+/* "Someone already bought this gift" banner. There are two in the HTML:
+   --inline sits under the item name on bigger screens, and --top runs across
+   the top of the sheet on phones. Both stay hidden unless the gift was bought
+   (JS adds .is-bought). */
+.registry-detail-banner {
+  display: none;
+  max-width: none;
+  margin: 0;
+  background: var(--color-sage-light);
+  color: var(--color-heading);
+  font-family: var(--font-sans);
+  font-size: 0.92rem;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.registry-detail-banner--inline {
+  grid-area: banner;
+  margin: 0.4rem 0 0.85rem;
+  padding: 0.6rem 0.85rem;
+  border-radius: 6px;
+}
+
+.is-bought .registry-detail-banner--inline {
+  display: block;
+}
+
+.is-bought .registry-detail-grid {
+  grid-template-rows: auto auto auto 1fr;
+  grid-template-areas:
+    "img name"
+    "img banner"
+    "img price"
+    "img desc";
+}
+
 /* Pinned footer with the CTA, plus a fade above hinting the text scrolls */
 .registry-detail-footer {
   position: relative;
@@ -3280,8 +3316,7 @@ body.map-fullscreen-open {
 }
 
 .registry-detail-actions .registry-view-btn,
-.registry-detail-actions .registry-mark-btn,
-.registry-detail-actions .registry-reserved-badge {
+.registry-detail-actions .registry-mark-btn {
   flex: 0 0 auto;
   padding: 0.8rem 1.25rem;
 }
@@ -3362,6 +3397,34 @@ body.map-fullscreen-open {
       "desc";
   }
 
+  /* Already-bought gifts: the banner runs across the top of the sheet instead.
+     Extra top padding leaves room for the grabber handle; side padding keeps
+     the text clear of the close button. */
+  .is-bought .registry-detail-banner--inline {
+    display: none;
+  }
+
+  .is-bought .registry-detail-banner--top {
+    display: block;
+    flex-shrink: 0;
+    padding: 1.35rem 3rem 0.85rem;
+    text-align: center;
+  }
+
+  /* The banner already clears the ✕, so the image can start higher */
+  .is-bought .registry-detail-scroll {
+    padding-top: 1.5rem;
+  }
+
+  .is-bought .registry-detail-grid {
+    grid-template-rows: none;
+    grid-template-areas:
+      "img"
+      "name"
+      "price"
+      "desc";
+  }
+
   .registry-detail-imgwrap {
     aspect-ratio: 4 / 3;
     margin-bottom: 1rem;
@@ -3431,8 +3494,7 @@ body.map-fullscreen-open {
   }
 
   .registry-detail-actions .registry-view-btn,
-  .registry-detail-actions .registry-mark-btn,
-  .registry-detail-actions .registry-reserved-badge {
+  .registry-detail-actions .registry-mark-btn {
     width: 100%;
     text-align: center;
     white-space: nowrap;
