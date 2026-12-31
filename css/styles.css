@@ -3093,6 +3093,22 @@ body.map-fullscreen-open {
     "desc";
 }
 
+/* "Someone already bought this gift" strip across the top of the detail view.
+   Side padding keeps the centered text clear of the close button. */
+.registry-detail-banner {
+  flex-shrink: 0;
+  max-width: none;
+  margin: 0;
+  padding: 0.85rem 3rem;
+  background: var(--color-sage-light);
+  color: var(--color-heading);
+  font-family: var(--font-sans);
+  font-size: 0.92rem;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: center;
+}
+
 /* Pinned footer with the CTA, plus a fade above hinting the text scrolls */
 .registry-detail-footer {
   position: relative;
@@ -3280,8 +3296,7 @@ body.map-fullscreen-open {
 }
 
 .registry-detail-actions .registry-view-btn,
-.registry-detail-actions .registry-mark-btn,
-.registry-detail-actions .registry-reserved-badge {
+.registry-detail-actions .registry-mark-btn {
   flex: 0 0 auto;
   padding: 0.8rem 1.25rem;
 }
@@ -3341,6 +3356,16 @@ body.map-fullscreen-open {
   /* The detail sheet manages its own spacing (scroll area + pinned footer) */
   #registry-detail-modal .registry-detail {
     padding-bottom: 0;
+  }
+
+  /* Leave room for the grabber handle above the banner text */
+  .registry-detail-banner {
+    padding-top: 1.35rem;
+  }
+
+  /* The banner already clears the ✕, so the image can start higher */
+  .registry-detail-banner:not([style*="none"]) + .registry-detail-scroll {
+    padding-top: 1.5rem;
   }
 
   /* Extra room under the ✕ so it doesn't crowd the images */
@@ -3431,8 +3456,7 @@ body.map-fullscreen-open {
   }
 
   .registry-detail-actions .registry-view-btn,
-  .registry-detail-actions .registry-mark-btn,
-  .registry-detail-actions .registry-reserved-badge {
+  .registry-detail-actions .registry-mark-btn {
     width: 100%;
     text-align: center;
     white-space: nowrap;

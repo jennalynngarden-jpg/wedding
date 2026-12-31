@@ -47,6 +47,7 @@
   var detailWhy = document.getElementById('detail-why');
   var detailGallery = document.getElementById('detail-gallery');
   var detailActions = document.getElementById('detail-actions');
+  var detailBanner = document.getElementById('detail-banner');
 
   // Purchase modal (name/note form)
   var modal = document.getElementById('registry-modal');
@@ -376,6 +377,9 @@
   }
 
   function openDetail(item) {
+    // Gifts that were already bought get a banner across the top
+    detailBanner.style.display = (item.reserved && !item.isCause) ? '' : 'none';
+
     detailName.textContent = item.name;
     detailDesc.textContent = item.description;
 
@@ -461,9 +465,8 @@
     } else {
       html = '<a class="registry-view-btn" href="' + esc(item.link) +
         '" target="_blank" rel="noopener">View item</a>';
-      if (item.reserved) {
-        html += '<span class="registry-reserved-badge">Reserved</span>';
-      } else {
+      // Already bought? The banner says so, and "View item" is the only button.
+      if (!item.reserved) {
         html += '<button type="button" class="registry-mark-btn" id="detail-mark-btn">Mark as purchased</button>';
       }
     }
