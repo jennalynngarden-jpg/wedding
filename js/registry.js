@@ -2,7 +2,7 @@
    Registry Page
    - Loads items from the Google Sheet (via Apps Script)
    - Tap a card (gift or cause) to open a detail view
-   - Gifts: mark as purchased (records name/email/note) and lock as Reserved
+   - Gifts: mark as purchased (records name/email/note) and show as Already bought
    - Causes: link out to the Every.org fundraiser
    ======================================== */
 
@@ -20,7 +20,7 @@
   // Hearing back from hop 1 ("opaqueredirect") means the script finished, so
   // we treat that as saved. Trade-off: we can't read the script's answer. For
   // purchases that's fine: "someone else already reserved it" ends the same
-  // way (the card shows Reserved).
+  // way (the card shows Already bought).
   function postToScript(payload) {
     return fetch(APPS_SCRIPT_URL, {
       method: 'POST',
@@ -47,7 +47,6 @@
   var detailWhy = document.getElementById('detail-why');
   var detailGallery = document.getElementById('detail-gallery');
   var detailActions = document.getElementById('detail-actions');
-  var detailBanner = document.getElementById('detail-banner');
 
   // Purchase modal (name/note form)
   var modal = document.getElementById('registry-modal');
@@ -240,7 +239,7 @@
       ? '<p class="registry-item-price">' + esc(item.price) + '</p>' : '';
 
     var tagHtml = item.reserved
-      ? '<span class="registry-reserved-badge">Reserved</span>'
+      ? '<span class="registry-reserved-badge">Already bought</span>'
       : '<span class="registry-view-hint">View details</span>';
 
     card.innerHTML =
@@ -377,8 +376,9 @@
   }
 
   function openDetail(item) {
-    // Gifts that were already bought get a banner across the top
-    detailBanner.style.display = (item.reserved && !item.isCause) ? '' : 'none';
+    // Gifts that were already bought show a banner (see .is-bought in the CSS)
+    detailModal.querySelector('.registry-detail').classList.toggle('is-bought',
+      !!item.reserved && !item.isCause);
 
     detailName.textContent = item.name;
     detailDesc.textContent = item.description;
@@ -869,7 +869,7 @@
       });
   }
 
-  // Flip a card (and its cached item) to Reserved without reloading
+  // Flip a card (and its cached item) to Already bought without reloading
   function markCardReserved(itemId) {
     if (itemsById[itemId]) itemsById[itemId].reserved = true;
     var card = grid.querySelector('.registry-item[data-id="' + cssEscape(itemId) + '"]');
@@ -877,7 +877,7 @@
     card.classList.add('is-reserved');
     var actions = card.querySelector('.registry-item-actions');
     if (actions) {
-      actions.innerHTML = '<span class="registry-reserved-badge">Reserved</span>';
+      actions.innerHTML = '<span class="registry-reserved-badge">Already bought</span>';
     }
   }
 

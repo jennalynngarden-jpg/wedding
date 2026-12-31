@@ -3093,20 +3093,40 @@ body.map-fullscreen-open {
     "desc";
 }
 
-/* "Someone already bought this gift" strip across the top of the detail view.
-   Side padding keeps the centered text clear of the close button. */
+/* "Someone already bought this gift" banner. There are two in the HTML:
+   --inline sits under the item name on bigger screens, and --top runs across
+   the top of the sheet on phones. Both stay hidden unless the gift was bought
+   (JS adds .is-bought). */
 .registry-detail-banner {
-  flex-shrink: 0;
+  display: none;
   max-width: none;
   margin: 0;
-  padding: 0.85rem 3rem;
   background: var(--color-sage-light);
   color: var(--color-heading);
   font-family: var(--font-sans);
   font-size: 0.92rem;
   font-weight: 500;
   line-height: 1.4;
-  text-align: center;
+}
+
+.registry-detail-banner--inline {
+  grid-area: banner;
+  margin: 0.4rem 0 0.85rem;
+  padding: 0.6rem 0.85rem;
+  border-radius: 6px;
+}
+
+.is-bought .registry-detail-banner--inline {
+  display: block;
+}
+
+.is-bought .registry-detail-grid {
+  grid-template-rows: auto auto auto 1fr;
+  grid-template-areas:
+    "img name"
+    "img banner"
+    "img price"
+    "img desc";
 }
 
 /* Pinned footer with the CTA, plus a fade above hinting the text scrolls */
@@ -3358,16 +3378,6 @@ body.map-fullscreen-open {
     padding-bottom: 0;
   }
 
-  /* Leave room for the grabber handle above the banner text */
-  .registry-detail-banner {
-    padding-top: 1.35rem;
-  }
-
-  /* The banner already clears the ✕, so the image can start higher */
-  .registry-detail-banner:not([style*="none"]) + .registry-detail-scroll {
-    padding-top: 1.5rem;
-  }
-
   /* Extra room under the ✕ so it doesn't crowd the images */
   .registry-detail-scroll {
     padding-top: 3.25rem;
@@ -3380,6 +3390,34 @@ body.map-fullscreen-open {
 
   .registry-detail-grid {
     grid-template-columns: 1fr;
+    grid-template-areas:
+      "img"
+      "name"
+      "price"
+      "desc";
+  }
+
+  /* Already-bought gifts: the banner runs across the top of the sheet instead.
+     Extra top padding leaves room for the grabber handle; side padding keeps
+     the text clear of the close button. */
+  .is-bought .registry-detail-banner--inline {
+    display: none;
+  }
+
+  .is-bought .registry-detail-banner--top {
+    display: block;
+    flex-shrink: 0;
+    padding: 1.35rem 3rem 0.85rem;
+    text-align: center;
+  }
+
+  /* The banner already clears the ✕, so the image can start higher */
+  .is-bought .registry-detail-scroll {
+    padding-top: 1.5rem;
+  }
+
+  .is-bought .registry-detail-grid {
+    grid-template-rows: none;
     grid-template-areas:
       "img"
       "name"
