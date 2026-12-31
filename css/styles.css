@@ -2777,13 +2777,6 @@ body.map-fullscreen-open {
   margin-bottom: 0.25rem;
 }
 
-.registry-item-price {
-  font-family: var(--font-sans);
-  font-size: 0.85rem;
-  color: var(--color-sage-hover);
-  margin-bottom: 0.5rem;
-}
-
 .registry-item-desc {
   font-size: 0.88rem;
   font-weight: 300;
@@ -3076,10 +3069,9 @@ body.map-fullscreen-open {
 .registry-detail-grid {
   display: grid;
   grid-template-columns: 200px minmax(0, 1fr);
-  grid-template-rows: auto auto 1fr;
+  grid-template-rows: auto 1fr;
   grid-template-areas:
     "img name"
-    "img price"
     "img desc";
   column-gap: 1.5rem;
 }
@@ -3089,7 +3081,6 @@ body.map-fullscreen-open {
   grid-template-columns: 1fr;
   grid-template-areas:
     "name"
-    "price"
     "desc";
 }
 
@@ -3121,11 +3112,10 @@ body.map-fullscreen-open {
 }
 
 .is-bought .registry-detail-grid {
-  grid-template-rows: auto auto auto 1fr;
+  grid-template-rows: auto auto 1fr;
   grid-template-areas:
     "img name"
     "img banner"
-    "img price"
     "img desc";
 }
 
@@ -3200,14 +3190,6 @@ body.map-fullscreen-open {
 .registry-detail .registry-modal-title {
   grid-area: name;
   margin-bottom: 0.15rem;
-}
-
-.registry-detail-price {
-  grid-area: price;
-  font-family: var(--font-sans);
-  font-size: 0.95rem;
-  color: var(--color-sage-hover);
-  margin: 0 0 0.6rem;
 }
 
 .registry-detail-text {
@@ -3393,7 +3375,6 @@ body.map-fullscreen-open {
     grid-template-areas:
       "img"
       "name"
-      "price"
       "desc";
   }
 
@@ -3421,7 +3402,6 @@ body.map-fullscreen-open {
     grid-template-areas:
       "img"
       "name"
-      "price"
       "desc";
   }
 

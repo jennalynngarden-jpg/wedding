@@ -40,7 +40,6 @@
   var detailImgwrap = document.getElementById('detail-imgwrap');
   var detailImg = document.getElementById('detail-img');
   var detailName = document.getElementById('detail-name');
-  var detailPrice = document.getElementById('detail-price');
   var detailDesc = document.getElementById('detail-desc');
   var detailAboutLabel = document.getElementById('detail-about-label');
   var detailWhyLabel = document.getElementById('detail-why-label');
@@ -218,8 +217,9 @@
       });
   }
 
-  // A card shows the image, name, price, and a short description. The whole
-  // card is tappable and opens the detail view (like a shop product tile).
+  // A card shows the image, name, and a short description. The whole card is
+  // tappable and opens the detail view (like a shop product tile).
+  // Prices are left out on purpose, even though the script still sends them.
   function buildCard(item) {
     var card = document.createElement('div');
     card.className = 'registry-item' + (item.reserved ? ' is-reserved' : '');
@@ -235,9 +235,6 @@
           '<img src="images/oak-leaf-favicon.png" alt="" class="registry-item-noimg">' +
         '</div>';
 
-    var priceHtml = item.price
-      ? '<p class="registry-item-price">' + esc(item.price) + '</p>' : '';
-
     var tagHtml = item.reserved
       ? '<span class="registry-reserved-badge">Already bought</span>'
       : '<span class="registry-view-hint">View details</span>';
@@ -246,7 +243,6 @@
       imageHtml +
       '<div class="registry-item-body">' +
         '<h3 class="registry-item-name">' + esc(item.name) + '</h3>' +
-        priceHtml +
         '<p class="registry-item-desc">' + esc(item.description) + '</p>' +
         '<div class="registry-item-actions">' + tagHtml + '</div>' +
       '</div>';
@@ -426,13 +422,6 @@
 
     // Zoom the image to trim whitespace (e.g. a logo with lots of padding)
     detailImgwrap.classList.toggle('is-zoom', item.imageFit === 'zoom');
-
-    if (item.price && !item.isCause) {
-      detailPrice.textContent = item.price;
-      detailPrice.style.display = '';
-    } else {
-      detailPrice.style.display = 'none';
-    }
 
     if (item.image) {
       detailImg.src = item.image;
