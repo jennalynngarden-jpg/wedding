@@ -55,6 +55,12 @@ function setupPhotoCarousel(carousel) {
     }
   }
 
+  // Tag photos that are taller than they are wide. On phones the stylesheet
+  // keeps these narrow enough that the arrows don't cover their edges.
+  function markPortrait(img) {
+    img.classList.toggle('is-portrait', img.naturalHeight > img.naturalWidth);
+  }
+
   function goToSlide(index) {
     if (index < 0) index = slides.length - 1;
     if (index >= slides.length) index = 0;
@@ -93,9 +99,13 @@ function setupPhotoCarousel(carousel) {
   var imgs = carousel.querySelectorAll('.photo-carousel-slide img');
   for (var k = 0; k < imgs.length; k++) {
     // Re-measure whenever any photo finishes loading (covers cached and fresh).
-    imgs[k].addEventListener('load', updateHeight);
+    imgs[k].addEventListener('load', function() {
+      markPortrait(this);
+      updateHeight();
+    });
     // If a photo is already loaded, measure on the next frame (after layout).
     if (imgs[k].complete) {
+      markPortrait(imgs[k]);
       requestAnimationFrame(updateHeight);
     }
   }
