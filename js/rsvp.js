@@ -174,7 +174,7 @@
       }
       captureFieldValues();
       sessionStorage.setItem(PROGRESS_KEY, JSON.stringify({
-        version: 1,
+        version: 2,
         currentStep: state.currentStep,
         inExtras: !!state.inExtras,
         selectedGuest: state.selectedGuest,
@@ -203,7 +203,7 @@
   function restoreProgress() {
     var saved;
     try { saved = JSON.parse(sessionStorage.getItem(PROGRESS_KEY) || 'null'); } catch (e) { saved = null; }
-    if (!saved || saved.version !== 1 || !saved.selectedGuest) return false;
+    if (!saved || saved.version !== 2 || !saved.selectedGuest) return false;
 
     state.selectedGuest = saved.selectedGuest;
     state.partyMembers = saved.partyMembers || [];
@@ -265,11 +265,14 @@
 
     input.addEventListener('input', function () {
       clearTimeout(searchTimeout);
+      latestSearchId++;  // ignore answers to what was typed before
       var query = this.value.trim();
       if (query.length < 2) {
         document.getElementById('search-results').innerHTML = '';
         return;
       }
+      // Enough of a name to ask about? Get a head start while they type
+      if (hasBothNames(query) && !continuesLastSearch(query)) askScript(query);
       searchTimeout = setTimeout(function () {
         fetchGuests(query);
       }, 300);
@@ -451,74 +454,96 @@
   // one, we ignore the old answer instead of letting it overwrite the tray.
   var latestSearchId = 0;
 
-  /* ---------- Guest list (loaded once, when the page opens) ---------- */
-  // Instead of asking Google on every search (which sometimes stalls), we load
-  // the whole guest list once as soon as the RSVP page opens. Searching and
-  // finding someone's party then happen instantly, right in the browser.
-  // If the list can't be loaded, we fall back to asking Google per search.
-  var guestListPromise = null;
-  var guestListUnavailable = false;
+  /* ---------- Finding a guest ---------- */
+  // The guest list stays private: this page never has it. We send what the
+  // guest typed to our script in Google, and it answers with only the people
+  // who match. It handles partial names and small typos (see nameMatch in
+  // Code.gs).
+  //
+  // Each trip to Google takes about a second, so to make it feel quicker:
+  //   - the script gets a wake-up call when this page opens (see warmUp)
+  //   - we ask as soon as there's enough of a name, while they're still typing
+  //   - once we have an answer, typing more letters narrows it right here
+  var asked = null;  // the last question we sent: { query, answer (a promise) }
 
-  function loadGuestList() {
-    if (!guestListPromise) {
-      // Extra patience (30 seconds per try): this loads in the background as
-      // soon as the page opens, and right after a new deploy (or a quiet
-      // stretch) Google can take 20+ seconds to start the script up
-      guestListPromise = fetchJSON(APPS_SCRIPT_URL + '?action=getGuestList', 30000)
-        .then(function (data) {
-          if (!data.guests) throw new Error('No guest list');
-          return data.guests;
-        });
-      guestListPromise.catch(function () {
-        guestListUnavailable = true; // use the per-search fallback from now on
+  // Wakes the script up, so the first search isn't a slow one
+  function warmUp() {
+    fetchJSON(APPS_SCRIPT_URL + '?action=warmUp', 30000).catch(function () {});
+  }
+
+  function typedWords(query) {
+    return query.toLowerCase().split(/\s+/).filter(Boolean);
+  }
+
+  // Is there part of a first and last name? (The script needs at least two
+  // letters of each.)
+  function hasBothNames(query) {
+    var words = typedWords(query);
+    return words.length > 1 && words[0].length > 1 && words[words.length - 1].length > 1 && words.join('').length >= 5;
+  }
+
+  function askScript(query) {
+    var answer = fetchJSON(APPS_SCRIPT_URL + '?action=searchGuests&query=' + encodeURIComponent(query))
+      .then(function (data) { return data.guests || []; });
+    var question = { query: query, answer: answer };
+    asked = question;
+    answer.then(function (guests) {
+      guests.forEach(function (g) {
+        if (g.party) partyCache[g.guestId] = Promise.resolve(g.party);
       });
-    }
-    return guestListPromise;
+    }, function () {
+      if (asked === question) asked = null;  // don't keep a failed search; try fresh next time
+    });
+    return answer;
   }
 
-  // Search the loaded guest list: adults only (kids and +1s are RSVPed for by
-  // others). Guests who already RSVPed are included and tagged, so they can
-  // get a link to their RSVP.
-  function searchGuestList(list, query) {
-    var q = query.toLowerCase().trim();
-    var results = [];
-    for (var i = 0; i < list.length; i++) {
-      var g = list[i];
-      if (g.relationship === 'child' || g.relationship === 'plusone') continue;
-      if (String(g.displayName).toLowerCase().indexOf(q) !== -1) {
-        results.push({ guestId: g.guestId, partyId: g.partyId, displayName: g.displayName, hasResponded: !!g.hasResponded });
-      }
-    }
-    return results;
-  }
-
-  // Ask Google to search (the fallback when the guest list isn't available)
-  function searchOnline(query) {
-    var url = APPS_SCRIPT_URL + '?action=searchGuests&query=' + encodeURIComponent(query);
-    return fetchJSON(url).then(function (data) { return data.guests || []; });
+  // Did they just type more of a name we already asked about? (A one-name
+  // question doesn't count: its answer is almost always empty.)
+  function continuesLastSearch(query) {
+    if (!asked) return false;
+    if (asked.query === query) return true;
+    return hasBothNames(asked.query) && query.toLowerCase().indexOf(asked.query.toLowerCase()) === 0;
   }
 
   function findGuests(query) {
-    if (guestListUnavailable) return searchOnline(query);
-    return loadGuestList().then(function (list) {
-      return searchGuestList(list, query);
+    if (!continuesLastSearch(query)) return askScript(query);
+    var question = asked;
+    return question.answer.then(function (guests) {
+      if (question.query.toLowerCase() === query.toLowerCase()) return guests;
+      var words = typedWords(query);
+      var stillMatch = guests.filter(function (g) {
+        var names = typedWords(g.displayName);
+        return words.every(function (w) {
+          return names.some(function (n) { return n.indexOf(w) === 0; });
+        });
+      });
+      return stillMatch.length ? stillMatch : askScript(query);
     }, function () {
-      return searchOnline(query);
+      return askScript(query);
     });
   }
 
   function fetchGuests(query) {
     var resultsEl = document.getElementById('search-results');
-    resultsEl.innerHTML = floralLoaderHTML('Finding your invitation&hellip;');
     var searchId = ++latestSearchId;
+    var hint = '<p class="no-results">Enter your first and last name to find your invitation.</p>';
+    if (typedWords(query).length > 1 && !hasBothNames(query)) {
+      resultsEl.innerHTML = hint;
+      return;
+    }
+    // With just one name, show the hint, but check in the background too: a
+    // few guests are on our list with only one name
+    var oneName = typedWords(query).length === 1;
+    resultsEl.innerHTML = oneName ? hint : floralLoaderHTML('Finding your invitation&hellip;');
 
     findGuests(query)
       .then(function (guests) {
         if (searchId !== latestSearchId) return; // a newer search has taken over
+        if (oneName && !guests.length) return;   // keep the hint
         renderSearchResults(guests);
       })
       .catch(function () {
-        if (searchId !== latestSearchId) return;
+        if (searchId !== latestSearchId || oneName) return;
         resultsEl.innerHTML = '<p class="no-results">We had trouble reaching our guest list. Please check your connection and try again.</p>';
       });
   }
@@ -526,17 +551,9 @@
   function renderSearchResults(guests) {
     var container = document.getElementById('search-results');
     if (guests.length === 0) {
-      container.innerHTML = '<p class="no-results">No matching names found. ' +
-        '<a href="mailto:jennaliam2027@gmail.com">Contact us</a> to ask for help!</p>';
+      container.innerHTML = '<p class="no-results">No matching names found. Try your full first and last name, or ' +
+        '<a href="mailto:jennaliam2027@gmail.com">contact us</a> for help!</p>';
       return;
-    }
-    // Fallback mode only: start looking up each person's party in the
-    // background right away, so it's usually ready by the time they tap.
-    // (With the guest list loaded, parties are already on hand.)
-    if (guestListUnavailable && guests.length <= 5) {
-      for (var p = 0; p < guests.length; p++) {
-        loadParty(guests[p].guestId);
-      }
     }
     var html = '';
     for (var i = 0; i < guests.length; i++) {
@@ -571,7 +588,7 @@
     }
     state.selectedGuest = guest;
     // Move off the search screen to a separate loading screen while we look
-    // up their party (often instant, thanks to the background lookup above).
+    // up their party (usually instant, since it comes with the search answer).
     showLoadingScreen();
     fetchParty(state.selectedGuest.guestId);
   }
@@ -600,37 +617,11 @@
 
   /* ---------- Party lookup ---------- */
 
-  // Build someone's party from the loaded guest list (same shape as the
-  // answer Google's getParty gives). Returns null if they aren't found.
-  function partyFromList(list, guestId) {
-    var me = null;
-    for (var i = 0; i < list.length; i++) {
-      if (list[i].guestId === guestId) { me = list[i]; break; }
-    }
-    if (!me) return null;
-    var members = [];
-    for (var j = 0; j < list.length; j++) {
-      if (list[j].partyId === me.partyId) members.push(list[j]);
-    }
-    return { partyId: me.partyId, members: members, partnershipStatus: me.partnershipStatus || '' };
-  }
-
-  function loadParty(guestId) {
-    if (guestListPromise && !guestListUnavailable) {
-      return guestListPromise.then(function (list) {
-        return partyFromList(list, guestId) || loadPartyOnline(guestId);
-      }, function () {
-        return loadPartyOnline(guestId);
-      });
-    }
-    return loadPartyOnline(guestId);
-  }
-
-  // Fallback: ask Google for the party. Saved by guest ID so each one is
-  // only fetched once.
+  // Parties we already have, by guest ID. They come along with the search
+  // answer (see askScript), so we rarely have to ask Google separately.
   var partyCache = {};
 
-  function loadPartyOnline(guestId) {
+  function loadParty(guestId) {
     if (!partyCache[guestId]) {
       var url = APPS_SCRIPT_URL + '?action=getParty&guestId=' + encodeURIComponent(guestId);
       partyCache[guestId] = fetchJSON(url).catch(function (err) {
@@ -2046,7 +2037,7 @@
 
   /* ---------- Attendee List ---------- */
   function fetchAttendees() {
-    var url = APPS_SCRIPT_URL + '?action=getAttendees&excludeParty=' + encodeURIComponent(state.selectedGuest.partyId);
+    var url = APPS_SCRIPT_URL + '?action=getAttendees&code=' + encodeURIComponent(state.rsvpCode || '');
     fetch(url)
       .then(function (r) { return r.json(); })
       .then(function (data) {
@@ -2093,7 +2084,7 @@
       for (var i = 0; i < brideParties.length; i++) {
         html += partyOpenTag();
         for (var j = 0; j < brideParties[i].names.length; j++) {
-          html += '<p class="attendee-name">' + brideParties[i].names[j] + '</p>';
+          html += '<p class="attendee-name">' + escapeHTML(brideParties[i].names[j]) + '</p>';
         }
         html += '</div>';
       }
@@ -2106,7 +2097,7 @@
       for (var i = 0; i < groomParties.length; i++) {
         html += partyOpenTag();
         for (var j = 0; j < groomParties[i].names.length; j++) {
-          html += '<p class="attendee-name">' + groomParties[i].names[j] + '</p>';
+          html += '<p class="attendee-name">' + escapeHTML(groomParties[i].names[j]) + '</p>';
         }
         html += '</div>';
       }
@@ -2194,8 +2185,8 @@
   function init() {
     if (!document.getElementById('rsvp-form-container')) return;
 
-    // Start loading the guest list right away, while guests read the intro
-    loadGuestList();
+    // Get the script ready right away, while guests read the intro
+    warmUp();
 
     initSearch();
     initPhotoUpload();
