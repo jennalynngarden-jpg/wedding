@@ -862,6 +862,9 @@
     document.getElementById('summary-cards').innerHTML = html;
     state.edit = null;
     showScreen('step-summary');
+    // Who else is coming, for guests who are coming themselves
+    if (anyoneComing) showAttendees('step-summary');
+    else hideAttendees();
   }
 
   function answerRow(label, value, actions, emptyText) {
@@ -1730,7 +1733,7 @@
         for (var e = 0; e < members.length; e++) state.extrasGuestIds.push(members[e].guestId);
         setConfirmation('rsvp');
         showTerminalStep('step-confirmation');
-        fetchAttendees();
+        showAttendees('step-confirmation');
       })
       .catch(function () {
         hidePageLoader();
@@ -2035,76 +2038,104 @@
     }, 250);
   }
 
-  /* ---------- Attendee List ---------- */
-  function fetchAttendees() {
-    var url = APPS_SCRIPT_URL + '?action=getAttendees&code=' + encodeURIComponent(state.rsvpCode || '');
-    fetch(url)
-      .then(function (r) { return r.json(); })
-      .then(function (data) {
-        renderAttendees(data);
-      })
-      .catch(function () {});
+  /* ---------- Attendee List ("Who's coming") ---------- */
+  // How many households show per side before "Show all" (phones show fewer)
+  var ATTENDEES_SHOWN = 8;
+  var ATTENDEES_SHOWN_PHONE = 5;
+
+  // Put the "Who's coming" card at the bottom of a screen and fill it in.
+  // The list doesn't include this guest's own party, so their own changes
+  // never affect it, and it only needs to load once.
+  function showAttendees(screenId) {
+    var section = document.getElementById('attendee-section');
+    var screen = document.getElementById(screenId);
+    if (section.parentNode !== screen) screen.appendChild(section);
+    if (state.attendeesLoaded) {
+      section.style.display = '';
+      return;
+    }
+    fetchJSON(APPS_SCRIPT_URL + '?action=getAttendees&code=' + encodeURIComponent(state.rsvpCode || ''), 30000)
+      .then(renderAttendees)
+      .catch(function () {});  // the card is a nice extra: without it, the page still works
+  }
+
+  function hideAttendees() {
+    document.getElementById('attendee-section').style.display = 'none';
+  }
+
+  // One line per household: "Ada, Lou & Wren Acornby" when they all share a
+  // last name, or everyone's full name when they don't
+  function householdName(names) {
+    var words = names.map(function (n) { return String(n).trim().split(/\s+/); });
+    var shared = 0;  // how many words at the end of every name match
+    while (names.length > 1 && words.every(function (w) {
+      return w.length > shared + 1 && w[w.length - 1 - shared] === words[0][words[0].length - 1 - shared];
+    })) shared++;
+    // More than one matching word is only surely a last name when it starts
+    // with something like "van" or "de la". Otherwise it could be a middle
+    // name ("Mary Ann Smith" and "Jo Ann Smith"), so use the full names.
+    if (shared > 1 && !/^(van|von|de|del|della|der|den|di|da|dos|du|la|le|st\.?|ter|ten|bin|al|el)$/i.test(words[0][words[0].length - shared])) shared = 0;
+    var list = words.map(function (w, i) {
+      return (i < words.length - 1 ? w.slice(0, w.length - shared) : w).join(' ');
+    });
+    return list.length < 2 ? list.join('') : list.slice(0, -1).join(', ') + ' & ' + list[list.length - 1];
   }
 
   function renderAttendees(data) {
-    var container = document.getElementById('attendee-list');
-    if (!container) return;
+    var sides = [
+      { heading: 'Jenna\'s side', parties: data.bride || [] },
+      { heading: 'Liam\'s side', parties: data.groom || [] }
+    ].filter(function (side) { return side.parties.length > 0; });
+    if (!sides.length) return;
 
-    var brideParties = data.bride || [];
-    var groomParties = data.groom || [];
+    var total = 0, longest = 0, shown = 0, html = '';
+    sides.forEach(function (side) {
+      var count = 0, rows = '';
+      side.parties.forEach(function (party, i) {
+        count += party.names.length;
+        var hiddenClass = i >= ATTENDEES_SHOWN ? ' attendee-party--extra'
+          : (i >= ATTENDEES_SHOWN_PHONE ? ' attendee-party--extra-phone' : '');
+        // Households fade in one after another, starting once the card has
+        // mostly arrived. Ones behind "Show all" don't wait their turn.
+        var delay = hiddenClass ? 0 : 0.25 + shown++ * 0.07;
+        rows += '<li class="attendee-party' + hiddenClass + '" style="animation-delay:' + delay.toFixed(2) + 's">' +
+          escapeHTML(householdName(party.names)) + '</li>';
+      });
+      total += count;
+      longest = Math.max(longest, side.parties.length);
+      html += '<div class="attendee-group"><div class="attendee-group-head">' +
+        '<h4 class="attendee-group-heading">' + side.heading + '</h4>' +
+        '<span class="attendee-group-count">' + count + '<span class="visually-hidden"> guests</span></span></div>' +
+        '<ul class="attendee-names">' + rows + '</ul></div>';
+    });
+    document.getElementById('attendee-list').innerHTML = html;
+    // "Other", because their own party isn't on the list
+    document.getElementById('attendee-count').textContent = total + (total === 1 ? ' other guest' : ' other guests') + ' so far';
 
-    if (brideParties.length === 0 && groomParties.length === 0) {
-      return;
-    }
+    // "Show all" only appears when some households are hidden
+    var more = document.getElementById('attendee-more');
+    more.hidden = longest <= ATTENDEES_SHOWN_PHONE;
+    more.classList.toggle('attendee-more--phone', longest <= ATTENDEES_SHOWN);
 
     var section = document.getElementById('attendee-section');
-    if (section) {
-      section.style.display = '';
-      // Fade and rise the card into place (see .attendee-section--reveal)
-      section.classList.remove('attendee-section--reveal');
-      void section.offsetWidth;  // lets the animation restart if shown again
-      section.classList.add('attendee-section--reveal');
+    var toggle = document.getElementById('attendee-toggle');
+    function setExpanded(expanded) {
+      section.classList.toggle('is-expanded', expanded);
+      toggle.setAttribute('aria-expanded', String(expanded));
+      toggle.textContent = expanded ? 'Show fewer' : 'Show all ' + total;
     }
+    setExpanded(false);
+    toggle.onclick = function () {
+      var expanded = !section.classList.contains('is-expanded');
+      setExpanded(expanded);
+      // The list just got much shorter, so bring the card back into view
+      if (!expanded) section.scrollIntoView({ block: 'start' });
+    };
 
-    // Each party's names fade in shortly after the one before, in reading
-    // order, starting once the card has mostly arrived. Capped so long
-    // lists don't take ages to finish.
-    var partyCount = 0;
-    function partyOpenTag() {
-      var delay = Math.min(0.25 + partyCount * 0.07, 1.6);
-      partyCount++;
-      return '<div class="attendee-party" style="animation-delay:' + delay.toFixed(2) + 's">';
-    }
-
-    var html = '';
-
-    if (brideParties.length > 0) {
-      html += '<div class="attendee-group">';
-      html += '<h4 class="attendee-group-heading">Jenna\'s side</h4>';
-      for (var i = 0; i < brideParties.length; i++) {
-        html += partyOpenTag();
-        for (var j = 0; j < brideParties[i].names.length; j++) {
-          html += '<p class="attendee-name">' + escapeHTML(brideParties[i].names[j]) + '</p>';
-        }
-        html += '</div>';
-      }
-      html += '</div>';
-    }
-
-    if (groomParties.length > 0) {
-      html += '<div class="attendee-group">';
-      html += '<h4 class="attendee-group-heading">Liam\'s side</h4>';
-      for (var i = 0; i < groomParties.length; i++) {
-        html += partyOpenTag();
-        for (var j = 0; j < groomParties[i].names.length; j++) {
-          html += '<p class="attendee-name">' + escapeHTML(groomParties[i].names[j]) + '</p>';
-        }
-        html += '</div>';
-      }
-      html += '</div>';
-    }
-
-    container.innerHTML = html;
+    state.attendeesLoaded = true;
+    section.style.display = '';
+    // Fade and rise the card into place (see .attendee-section--reveal)
+    section.classList.add('attendee-section--reveal');
   }
 
   /* ---------- Modal ---------- */
