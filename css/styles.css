@@ -4065,30 +4065,6 @@ a.decline-home {
   color: var(--color-text-light);
 }
 
-/* "Who's coming" card: link to the guest map, under the subheader */
-#attendee-section > .step-description {
-  margin-bottom: 0.6rem;
-}
-
-.attendee-map-link {
-  display: block;
-  width: fit-content;
-  margin: 0 auto 1.75rem;
-  text-align: center;
-  font-family: var(--font-sans);
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--color-sage);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.attendee-map-link:hover {
-  color: var(--color-sage-hover);
-}
-
 /* Confirmation screen: the invitation into the optional part 2 questions
    (plain text and buttons, no box) */
 .extras-invite {
@@ -4450,39 +4426,114 @@ a.pin-step-link {
   border-bottom-color: var(--color-sage);
 }
 
-/* Attendee list (confirmation screen) */
+/* "Who's coming" card (confirmation screen and Your RSVP) */
 .attendee-section {
-  /* A distinct card, clearly separated from the thank-you / pin section above */
+  /* A distinct card, clearly separated from what's above it */
   margin-top: 3.5rem;
-  padding: 2.25rem 1.75rem 2.5rem;
+  padding: 2.25rem 2rem 1.75rem;
   background: #fff;
   border: 1px solid var(--color-border);
   border-radius: 12px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.05);
+  scroll-margin-top: calc(var(--nav-height) + 1rem);
+}
+
+.attendee-section .step-heading {
+  font-size: 1.625rem;
+  margin-bottom: 0.25rem;
+}
+
+.attendee-count {
+  margin: 0 0 1.75rem;
+  text-align: center;
+  font-size: 0.95rem;
+  color: var(--color-text-light);
 }
 
 .attendee-list {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 2rem;
+  gap: 1.75rem;
   text-align: left;
-  max-width: 560px;
-  margin: 0 auto;
+}
+
+/* Only one side has anyone yet: use the full width */
+.attendee-group:only-child {
+  grid-column: 1 / -1;
+}
+
+.attendee-group-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 0.6rem;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--color-border);
 }
 
 .attendee-group-heading {
   font-family: var(--font-serif);
   font-size: 1rem;
-  text-align: center;  /* centered over each column of names */
   font-weight: 400;
   color: var(--color-heading);
-  margin-bottom: 0.75rem;
-  padding-bottom: 0.4rem;
-  border-bottom: 1px solid var(--color-border);
 }
 
+.attendee-group-count {
+  font-size: 0.875rem;
+  color: var(--color-text-light);
+}
+
+.attendee-names {
+  list-style: none;
+}
+
+/* One line per household */
 .attendee-party {
-  margin-bottom: 0.75rem;
+  padding: 0.25rem 0;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+/* Households past the first 8 wait behind "Show all" (5 on phones, below) */
+.attendee-section:not(.is-expanded) .attendee-party--extra {
+  display: none;
+}
+
+.attendee-more {
+  margin-top: 1.5rem;
+  text-align: center;
+}
+
+.attendee-more[hidden],
+.attendee-more--phone {
+  display: none;
+}
+
+.attendee-map {
+  margin-top: 1.75rem;
+  padding-top: 1.35rem;
+  border-top: 1px solid var(--color-border);
+  text-align: center;
+}
+
+.attendee-map-prompt {
+  margin-bottom: 0.2rem;
+  font-size: 0.875rem;
+  color: var(--color-text-light);
+}
+
+.attendee-map-link {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--color-sage-hover);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.attendee-map-link:hover {
+  color: var(--color-heading);
 }
 
 /* Reveal animation when the list appears: the card fades and rises into
@@ -4514,25 +4565,23 @@ a.pin-step-link {
   }
 }
 
-.attendee-name {
-  font-family: var(--font-sans);
-  font-size: 0.85rem;
-  color: var(--color-text);
-  line-height: 1.6;
-  margin: 0;
-}
-
-.attendee-loading {
-  grid-column: 1 / -1;
-  text-align: center;
-  color: var(--color-text-light);
-  font-size: 0.85rem;
-}
-
 @media (max-width: 600px) {
+  .attendee-section {
+    padding-left: 1.375rem;
+    padding-right: 1.375rem;
+  }
+
   .attendee-list {
     grid-template-columns: 1fr;
-    gap: 1.5rem;
+    gap: 1.75rem;
+  }
+
+  .attendee-section:not(.is-expanded) .attendee-party--extra-phone {
+    display: none;
+  }
+
+  .attendee-more--phone:not([hidden]) {
+    display: block;
   }
 }
 

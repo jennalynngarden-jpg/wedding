@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=Nunito+Sans:wght@300;400;500&display=swap" rel="stylesheet">
   <link rel="icon" type="image/png" href="images/oak-leaf-favicon.png">
-  <link rel="stylesheet" href="css/styles.css?v=131">
+  <link rel="stylesheet" href="css/styles.css?v=137">
 </head>
 <body>
 
@@ -396,12 +396,20 @@
             </div>
           </div>
 
+          <!-- "Who's coming" card. It also shows at the bottom of Your RSVP:
+               rsvp.js moves it there (see showAttendees) -->
           <div class="attendee-section" id="attendee-section" style="display:none;">
             <h3 class="step-heading">Who's coming</h3>
-            <p class="step-description">Here's who else will be celebrating with us!</p>
-            <!-- Opens the Travel page map with the "Our guests" pins showing -->
-            <a href="travel.html?guests=true" class="attendee-map-link">See where everyone is traveling from</a>
+            <p class="attendee-count" id="attendee-count"></p>
             <div class="attendee-list" id="attendee-list"></div>
+            <div class="attendee-more" id="attendee-more">
+              <button type="button" class="step-btn step-btn--secondary" id="attendee-toggle" aria-expanded="false" aria-controls="attendee-list">Show all</button>
+            </div>
+            <div class="attendee-map">
+              <p class="attendee-map-prompt">Curious where everyone&rsquo;s traveling from?</p>
+              <!-- Opens the Travel page map with the "Our guests" pins showing -->
+              <a href="travel.html?guests=true" class="attendee-map-link">See the guest map</a>
+            </div>
           </div>
         </div>
 
@@ -430,6 +438,6 @@
   </footer>
 
   <script src="js/main.js?v=4"></script>
-  <script src="js/rsvp.js?v=49"></script>
+  <script src="js/rsvp.js?v=50"></script>
 </body>
 </html>
