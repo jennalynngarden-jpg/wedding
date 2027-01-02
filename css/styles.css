@@ -2026,7 +2026,9 @@ body.map-fullscreen-open {
 
 .photo-carousel-arrow {
   position: absolute;
-  top: 50%;
+  /* Middle of the photo. The carousel's full height also includes the row of
+     dots (1rem gap + 8px dots), so take off half of that row. */
+  top: calc(50% - (1rem + 8px) / 2);
   transform: translateY(-50%);
   background: rgba(255, 255, 255, 0.9);
   border: 1px solid var(--color-border);
@@ -2130,13 +2132,6 @@ body.map-fullscreen-open {
 
 #memories-carousel.has-photos + .photos-empty-message {
   display: none;
-}
-
-/* Guest photos come in all shapes, so the frame's height changes from photo
-   to photo. Pin the arrows a fixed distance from the top (about the middle of
-   a typical wide photo) so they stay put instead of sliding up and down. */
-#memories-carousel .photo-carousel-arrow {
-  top: 190px;
 }
 
 /* ---------- 13. Wedding Party ---------- */
@@ -5353,6 +5348,13 @@ a.pin-step-link {
     max-width: calc(100% - 2.5rem);
   }
 
+  /* Tall photos stay narrow enough to sit between the arrows. Each side needs
+     0.5rem edge gap + 36px arrow + 0.5rem breathing room. (Wide photos keep
+     the full width above, with the arrows resting on top of them.) */
+  .photo-carousel-slide img.is-portrait {
+    max-width: calc(100% - 2 * (1rem + 36px));
+  }
+
   .photo-carousel-arrow {
     width: 36px;
     height: 36px;
@@ -5366,10 +5368,6 @@ a.pin-step-link {
 
   .photo-carousel-arrow--right {
     right: 0.5rem;
-  }
-
-  #memories-carousel .photo-carousel-arrow {
-    top: 115px;
   }
 
   .party-columns {
